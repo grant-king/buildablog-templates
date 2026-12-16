@@ -62,9 +62,28 @@
     <div class="h-64"></div>
     <footer>
     </footer>
+    <div id="el_hidden_paintswarm_processing" class="hidden">
+
+    </div>
     <script type="module">
         import { add_footer } from "../../assets/js/footer.js"
         add_footer()
+
+        // paintswarm integration global variables
+        ///////////////////////////////
+        const FPS = 16
+        const frame_interval = 1 / FPS
+        var last_timestamp = 0
+        var step = 0
+
+        var bot_lists = [] // list of list of bots for each paintswarm block
+        var path_lists = [] // list of list of paths for each paintswarm block
+        var paintswarm_count = 0
+
+        var is_playing = true
+
+        ///////////////////////////////
+        ///////////////////////////////
 
         const about_data_response = await fetch('../../about/about.json')
         const about_data = await about_data_response.json()
@@ -127,10 +146,144 @@
                 element.innerText = `🌐 ${link_text}`
                 element.target = 'article_link'
             }
+            if (block["type"] == "paintswarm") {
+                element = await add_paintswarm(block["content"])
+                console.log(element)
+            }
             block_div.appendChild(element)
             const el_blocks_list = document.getElementById("el_blocks_list")
             el_blocks_list.appendChild(block_clone)
             console.log(block)
+        }
+
+        async function add_paintswarm(asset_src) {
+            console.log(asset_src)
+            const paintswarm_data = await load_paintswarm(asset_src)
+            bot_lists.push(paintswarm_data.bots)
+            path_lists.push(paintswarm_data.paths)
+
+            const paintswarm_idx = Number(paintswarm_count)
+            const el_canvas_display = document.createElement('canvas')
+            el_canvas_display.id = `el_canvas_display_${paintswarm_idx}`
+            el_canvas_display.classList.add(..."w-full".split(" "))
+            el_canvas_display.width = 1024
+            el_canvas_display.height = 1024
+            const el_canvas_state = document.createElement('canvas')
+            el_canvas_state.id = `el_canvas_state_${paintswarm_idx}`
+            el_canvas_state.width = 128
+            el_canvas_state.height = 128
+
+            const el_hidden_paintswarm_processing = document.getElementById("el_hidden_paintswarm_processing")
+            el_hidden_paintswarm_processing.appendChild(el_canvas_state)
+
+            el_canvas_display.addEventListener("click", () => {
+                is_playing = !is_playing
+            })
+
+            // canvas context setup
+            const ctx_display = el_canvas_display.getContext("2d")
+            const ctx_state = el_canvas_state.getContext("2d")
+            ctx_state.imageSmoothingEnabled = false
+            ctx_display.imageSmoothingEnabled = false
+            setTimeout(() => {
+                requestAnimationFrame(step_and_draw)
+            }, 1000)
+            paintswarm_count++
+
+            return el_canvas_display
+        }
+
+        async function load_paintswarm(asset_src) {
+            const response = await fetch(asset_src)
+            const file_json = await response.json()
+
+            const project_data = file_json
+
+            let bots = []
+            let paths = []
+
+            let path_idx_map = [] // list of new indicies for each of the old
+            for (const path of project_data.paths) {
+                path_idx_map.push(paths.length)
+                paths.push({
+                    'id': String(paths.length).padStart(3, '0'),
+                    'directions': path.directions,
+                })
+            }
+
+            for (const bot of project_data.bots) {
+                bots.push({
+                    'id': String(bots.length).padStart(3, '0'),
+                    'rgba': bot.rgba,
+                    'pos_xy': [...bot.pos_xy],
+                    'path': path_idx_map[bot.path],
+                })
+            }
+
+            return { bots, paths }
+        }
+
+        // local functions 
+        function step_and_draw(timestamp) {
+            const elapsed_seconds = (timestamp - last_timestamp) / 1000
+            if (elapsed_seconds > frame_interval && is_playing) {
+                for (let i = 0; i < paintswarm_count; i++) {
+                    bot_lists[i] = step_bots(bot_lists[i], path_lists[i])
+                    draw_bots(bot_lists[i], i)
+                    project_to_display(i)
+                    last_timestamp = timestamp
+                }
+                step += 1
+            }
+            requestAnimationFrame(step_and_draw)
+        }
+
+        function draw_bots(bots, paintswarm_idx) {
+            for (const bot of bots) {
+                paint_point(
+                    ...bot.pos_xy,
+                    ...bot.rgba,
+                    paintswarm_idx
+                )
+            }
+        }
+
+        function step_bots(bots, paths) {
+            for (const bot of bots) {
+                const path_idx = step % paths[bot.path].directions.length
+                bot.pos_xy[0] += paths[bot.path].directions[path_idx][0]
+                bot.pos_xy[1] += paths[bot.path].directions[path_idx][1]
+                if (bot.pos_xy[0] > 127) {
+                    bot.pos_xy[0] = 0
+                }
+                if (bot.pos_xy[1] > 127) {
+                    bot.pos_xy[1] = 0
+                }
+                if (bot.pos_xy[0] < 0) {
+                    bot.pos_xy[0] = 127
+                }
+                if (bot.pos_xy[1] < 0) {
+                    bot.pos_xy[1] = 127
+                }
+            }
+            return bots
+        }
+
+        function paint_point(x, y, red, green, blue, alpha, paintswarm_idx) {
+            const el_canvas_state = document.getElementById(`el_canvas_state_${paintswarm_idx}`)
+            const ctx_state = el_canvas_state.getContext("2d")
+            ctx_state.fillStyle = `rgba(${red}, ${green}, ${blue}, ${alpha})`
+            ctx_state.fillRect(x, y, 1, 1)
+        }
+
+        function project_to_display(paintswarm_idx) {
+            const el_canvas_display = document.getElementById(`el_canvas_display_${paintswarm_idx}`)
+            const ctx_display = el_canvas_display.getContext("2d")
+            const el_canvas_state = document.getElementById(`el_canvas_state_${paintswarm_idx}`)
+            // clear last frame
+            ctx_display.clearRect(0, 0, el_canvas_display.width, el_canvas_display.height)
+            // copy el_canvas_state to el_canvas_dispaly
+            ctx_display.drawImage(el_canvas_state, 0, 0, el_canvas_display.width, el_canvas_display.height)
         }
 
     </script>
