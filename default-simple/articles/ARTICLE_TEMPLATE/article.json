@@ -31,6 +31,14 @@
         {
             "type": "link",
             "content": "https://kingbook.org King Book Independent Web Library"
+        },
+        {
+            "type": "paintswarm",
+            "content": "../../assets/paintswarm/flower.json"
+        },
+        {
+            "type": "paintswarm",
+            "content": "../../assets/paintswarm/paper_tree.json"
         }
     ]
 }
